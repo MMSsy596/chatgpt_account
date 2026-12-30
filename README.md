@@ -9,12 +9,11 @@ Bộ công cụ quản lý & xoay nhiều tài khoản Codex (Windows) chạy **
 
 ## Cài nhanh bằng Git (1 lệnh trên máy mới)
 ```powershell
-git clone https://github.com/<user>/<repo>.git "$env:USERPROFILE\Desktop\codex-account-manager"
-& "$env:USERPROFILE\Desktop\codex-account-manager\setup.ps1"
+git clone https://github.com/MMSsy596/chatgpt_account.git "$env:USERPROFILE\Desktop\codex-account-manager" ; & "$env:USERPROFILE\Desktop\codex-account-manager\setup.ps1"
 ```
 Hoặc dùng `install.ps1`:
 ```powershell
-irm "https://raw.githubusercontent.com/<user>/<repo>/main/install.ps1" | iex
+irm "https://raw.githubusercontent.com/MMSsy596/chatgpt_account/main/install.ps1" | iex
 ```
 
 ## Cách dùng nhanh trên máy mới

@@ -1,5 +1,5 @@
 param(
-    [string]$RepoUrl = "",
+    [string]$RepoUrl = "https://github.com/MMSsy596/chatgpt_account.git",
     [string]$Branch = "main",
     [string]$InstallDir = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'codex-account-manager')
 )
