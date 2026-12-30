@@ -7,6 +7,16 @@ Bộ công cụ quản lý & xoay nhiều tài khoản Codex (Windows) chạy **
 - **Python 3.10+** (khi cài nhớ tích **Add Python to PATH**)
 - *(Tùy chọn)* `codex` CLI nếu dùng chế độ tự xoay & tiếp tục chat `codex-auto.bat`
 
+## Cài nhanh bằng Git (1 lệnh trên máy mới)
+```powershell
+git clone https://github.com/<user>/<repo>.git "$env:USERPROFILE\Desktop\codex-account-manager"
+& "$env:USERPROFILE\Desktop\codex-account-manager\setup.ps1"
+```
+Hoặc dùng `install.ps1`:
+```powershell
+irm "https://raw.githubusercontent.com/<user>/<repo>/main/install.ps1" | iex
+```
+
 ## Cách dùng nhanh trên máy mới
 1. Giải nén thư mục này vào bất kỳ đâu (ví dụ `Desktop\codex-manager`).
 2. Double-click **`Setup.bat`** lần đầu:
