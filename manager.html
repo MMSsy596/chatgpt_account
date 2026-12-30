@@ -1,0 +1,1254 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Codex Account Manager</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #171a23;
+      --panel-2: #1e2230;
+      --border: #2a3042;
+      --text: #e8ecf5;
+      --muted: #93a0b8;
+      --green: #22c55e;
+      --green-bg: rgba(34, 197, 94, .14);
+      --yellow: #f59e0b;
+      --yellow-bg: rgba(245, 158, 11, .14);
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, .14);
+      --blue: #3b82f6;
+      --blue-bg: rgba(59, 130, 246, .16);
+      --purple: #a855f7;
+      --purple-bg: rgba(168, 85, 247, .16);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .wrap { max-width: 1220px; margin: 0 auto; padding: 20px; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 14px;
+      align-items: center; justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 13px; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: .15s;
+    }
+    button:hover:not(:disabled) { border-color: #4b5675; background: #252a3b; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    button.primary:hover:not(:disabled) { background: #2563eb; }
+    button.accent { background: var(--green); border-color: var(--green); color: #052e16; }
+    button.accent:hover:not(:disabled) { background: #16a34a; }
+    button.small { padding: 5px 9px; font-size: 12px; border-radius: 6px; }
+    button.icon { padding: 4px 7px; font-size: 12px; }
+
+    .panel {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 16px; margin-bottom: 16px;
+    }
+    .settings-grid {
+      display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between;
+    }
+    .setting-group { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+    label.inline { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+    select, input[type="number"], input[type="text"] {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 8px; font-size: 13px;
+    }
+    input[type="number"] { width: 70px; }
+    .auto-banner { font-size: 12px; color: var(--muted); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px; margin-bottom: 16px;
+    }
+    .stat {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px;
+    }
+    .stat .k { font-size: 12px; color: var(--muted); }
+    .stat .v { font-size: 22px; font-weight: 700; margin-top: 2px; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 920px; }
+    th, td { padding: 11px 10px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; font-size: 13px; }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+    tr.active-row { background: rgba(34, 197, 94, .06); }
+    tr.disabled-row { opacity: .62; }
+
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase;
+    }
+    .b-active { background: var(--green-bg); color: var(--green); }
+    .b-plus { background: var(--purple-bg); color: #c084fc; }
+    .b-team, .b-business { background: var(--blue-bg); color: #60a5fa; }
+    .b-pro { background: var(--yellow-bg); color: #fbbf24; }
+    .b-free, .b-unknown { background: #262b3b; color: var(--muted); }
+    .b-err { background: var(--red-bg); color: var(--red); }
+
+    .acc-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .acc-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .meter { width: 145px; }
+    .meter-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 3px; }
+    .bar { height: 7px; background: #262b3b; border-radius: 999px; overflow: hidden; }
+    .fill { height: 100%; border-radius: 999px; transition: width .25s; }
+    .f-green { background: var(--green); }
+    .f-yellow { background: var(--yellow); }
+    .f-red { background: var(--red); }
+    .meter-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .switch { position: relative; display: inline-block; width: 38px; height: 21px; vertical-align: middle; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background: #2e3447; border-radius: 999px; transition: .15s;
+    }
+    .slider:before {
+      content: ""; position: absolute; height: 15px; width: 15px; left: 3px; bottom: 3px;
+      background: #fff; border-radius: 50%; transition: .15s;
+    }
+    input:checked + .slider { background: var(--green); }
+    input:checked + .slider:before { transform: translateX(17px); }
+
+    .note-input { width: 120px; font-size: 12px; padding: 4px 6px; }
+    .row-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+    .drag-handle {
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      color: var(--muted); cursor: grab; user-select: none;
+      padding: 4px 6px; border-radius: 6px; font-size: 14px; line-height: 1;
+      transition: .12s;
+    }
+    .drag-handle:hover { background: #262b3b; color: var(--text); }
+    .drag-handle:active { cursor: grabbing; }
+    .drag-idx { font-size: 11px; color: var(--muted); min-width: 14px; text-align: right; }
+    tr.dragging { opacity: .45; }
+    tr.drop-above td { box-shadow: inset 0 2px 0 var(--blue); }
+    tr.drop-below td { box-shadow: inset 0 -2px 0 var(--blue); }
+
+    .log-list { max-height: 190px; overflow-y: auto; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .log-item { padding: 4px 0; border-bottom: 1px dashed #232838; display: flex; gap: 10px; }
+    .log-time { color: var(--muted); flex-shrink: 0; }
+    .log-success { color: var(--green); }
+    .log-warn { color: var(--yellow); }
+    .log-error { color: var(--red); }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; padding: 11px 16px;
+      background: var(--panel-2); border: 1px solid var(--border);
+      border-radius: 10px; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.45);
+      display: none; z-index: 50;
+    }
+    .toast.show { display: block; }
+    .toast.ok { border-color: var(--green); color: #bbf7d0; }
+    .toast.err { border-color: var(--red); color: #fecaca; }
+    .hint { font-size: 12px; color: var(--muted); }
+    button.danger { color: #fecaca; border-color: rgba(239, 68, 68, .45); background: rgba(239, 68, 68, .12); }
+    button.danger:hover:not(:disabled) { background: rgba(239, 68, 68, .24); border-color: var(--red); }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, .68);
+      display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 500px; background: var(--panel);
+      border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, .6);
+    }
+    .modal h2 { margin: 0 0 12px; font-size: 16px; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .field input[type="text"], .field textarea, .field select {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+    }
+    .field textarea { min-height: 110px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; resize: vertical; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Codex Account Manager</h1>
+        <div class="sub" id="activeSummary">Đang tải...</div>
+      </div>
+      <div class="actions">
+        <button id="btnAddAccount" class="accent">+ Thêm tài khoản</button>
+        <button id="btnRestartApp" class="small" title="Kiểm tra đoạn chat dở, sau đó tắt & bật lại ChatGPT app để nhận tài khoản mới">Restart ChatGPT</button>
+        <button id="btnToggleEmail" class="small">Hiện email</button>
+        <button id="btnRefreshExpired" class="small">Refresh token cũ</button>
+        <button id="btnWarmupFull" class="small" title="Gửi prompt nhẹ cho các tài khoản trong list xoay có cây quota ngắn nhất (5h/tuần/tháng) đang ở 100%">Kích hoạt TK 100%</button>
+        <button id="btnCheckAll" class="primary">Kiểm tra Quota tất cả</button>
+        <button id="btnRotate" class="accent">Xoay nhanh ngay</button>
+        <button id="btnRefresh">Tải lại</button>
+      </div>
+    </header>
+
+    <div class="panel">
+      <div class="settings-grid">
+        <div class="setting-group">
+          <label class="inline">
+            <span class="switch"><input type="checkbox" id="chkAutoRotate" /><span class="slider"></span></span>
+            <strong style="color:var(--text)">Auto-Rotate (tự xoay)</strong>
+          </label>
+          <label class="inline">
+            Chiến lược
+            <select id="selStrategy">
+              <option value="best_quota">Quota cao nhất</option>
+              <option value="round_robin">Xoay vòng thứ tự</option>
+            </select>
+          </label>
+          <label class="inline">
+            Xoay khi còn ≤
+            <input type="number" id="numThreshold" min="0" max="90" /> %
+          </label>
+          <label class="inline">
+            Kiểm tra mỗi
+            <input type="number" id="numInterval" min="30" max="3600" /> giây
+          </label>
+          <label class="inline">
+            <input type="checkbox" id="chkAutoSave" />
+            Tự lưu token mới trước khi đổi
+          </label>
+          <label class="inline">
+            <input type="checkbox" id="chkAutoRefresh" />
+            Tự refresh token khi 401
+          </label>
+          <label class="inline">
+            <span class="switch"><input type="checkbox" id="chkAutoCheckQuota" /><span class="slider"></span></span>
+            <strong style="color:var(--text)">Tự làm mới quota</strong>
+          </label>
+          <label class="inline">
+            <span class="switch"><input type="checkbox" id="chkAutoWarmup" /><span class="slider"></span></span>
+            <strong style="color:var(--text)">Tự động tiêu hao (100%)</strong>
+          </label>
+          <label class="inline">
+            Prompt nhẹ
+            <input type="text" id="inpWarmupPrompt" style="width:140px" placeholder="Reply with OK" />
+          </label>
+          <label class="inline">
+            <span class="switch"><input type="checkbox" id="chkStartup" /><span class="slider"></span></span>
+            <strong style="color:var(--text)">Khởi động cùng Windows (ẩn CMD)</strong>
+          </label>
+          <label class="inline">
+            <span class="switch"><input type="checkbox" id="chkAutoRestartApp" /><span class="slider"></span></span>
+            <strong style="color:var(--text)">Tự restart ChatGPT khi đổi TK</strong>
+          </label>
+          <label class="inline">
+            <input type="checkbox" id="chkAutoResumeCli" />
+            Tự tiếp tục task dở qua CLI sau restart
+          </label>
+          <button id="btnSaveSettings" class="small">Lưu cài đặt</button>
+        </div>
+      </div>
+      <div class="auto-banner">
+        <span id="autoStatusText">Auto-Rotate: Đang tắt</span>
+        <span class="hint">Lưu ý: Auto-Rotate tự đổi <code>.codex\auth.json</code> (lượt chat tiếp theo sẽ dùng tài khoản mới). App Codex Desktop không hỗ trợ tự bấm Continue giữa phiên đang chạy.</span>
+      </div>
+    </div>
+
+    <div class="panel" id="pendingPanel" style="display:none;border-color:rgba(245,158,11,.5);background:rgba(245,158,11,.08);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+        <strong style="font-size:13px;color:var(--yellow);">Task / đoạn chat đang dở trước khi restart ChatGPT</strong>
+        <div class="row-actions">
+          <button id="btnScanPending" class="small">Quét lại</button>
+          <button id="btnClearPending" class="small">Ẩn thông báo</button>
+        </div>
+      </div>
+      <div id="pendingList"></div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="panel table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Tài khoản</th>
+            <th>Gói / Hạn</th>
+            <th>Quota 5 giờ</th>
+            <th>Quota tuần / tháng</th>
+            <th>Xoay?</th>
+            <th>Ghi chú</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <strong style="font-size:13px;">Thống kê Token & Tỉ lệ Cache (local)</strong>
+          <span class="hint" id="tokenStatsMeta" style="margin-left:8px;"></span>
+        </div>
+        <button id="btnRefreshTokens" class="small">Làm mới thống kê</button>
+      </div>
+      <div class="stats" id="tokenStatsCards" style="margin-bottom:10px;"></div>
+      <div class="table-wrap" id="tokenModelsWrap"></div>
+    </div>
+
+    <div class="panel">
+      <div style="font-weight:700;font-size:13px;margin-bottom:8px;">Nhật ký hoạt động</div>
+      <div class="log-list" id="logs"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- Modal Thêm tài khoản -->
+  <div class="modal-backdrop" id="modalAdd">
+    <div class="modal">
+      <h2>Thêm tài khoản Codex</h2>
+      <div class="field">
+        <label>Cách thêm tài khoản</label>
+        <select id="addSource">
+          <option value="oauth">Đăng nhập trực tiếp bằng ChatGPT (mở trình duyệt)</option>
+          <option value="json">Dán nội dung hoặc chọn file auth.json</option>
+          <option value="active">Import từ .codex\auth.json đang đăng nhập</option>
+        </select>
+      </div>
+      <div id="addOauthStatus" style="display:none;margin-bottom:12px;padding:10px 12px;border-radius:8px;background:var(--blue-bg);border:1px solid rgba(59,130,246,.35);font-size:12px;">
+        <div id="addOauthMsg">Đang khởi tạo...</div>
+        <div id="addOauthLinkWrap" style="margin-top:6px;display:none;">
+          <a id="addOauthLink" href="#" target="_blank" rel="noopener" style="color:#93c5fd;">Mở lại trang đăng nhập ChatGPT</a>
+        </div>
+      </div>
+      <div class="field">
+        <label>Tên thư mục (tự động đặt theo email để tránh trùng; chỉ dùng khi auth không có email)</label>
+        <input type="text" id="addName" placeholder="Tự động lấy từ email trong auth.json" />
+      </div>
+      <div class="field" id="addJsonWrap">
+        <label>File auth.json (hoặc dán JSON vào ô dưới)</label>
+        <input type="file" id="addFile" accept=".json,application/json" style="margin-bottom:6px;font-size:12px;" />
+        <textarea id="addJsonText" placeholder='{"auth_mode": "...", "tokens": { ... }}'></textarea>
+      </div>
+      <div class="field">
+        <label>Ghi chú (tùy chọn)</label>
+        <input type="text" id="addNote" placeholder="Ghi chú..." />
+      </div>
+      <label class="inline" style="color:var(--text);">
+        <input type="checkbox" id="addEnabled" checked />
+        Đưa vào list xoay ngay
+      </label>
+      <div class="modal-actions">
+        <button id="btnAddCancel">Hủy</button>
+        <button id="btnAddSubmit" class="accent">Thêm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Sửa tài khoản -->
+  <div class="modal-backdrop" id="modalEdit">
+    <div class="modal">
+      <h2>Sửa tài khoản</h2>
+      <div class="field">
+        <label>Tên tài khoản</label>
+        <input type="text" id="editName" />
+      </div>
+      <div class="field">
+        <label>Thay file auth.json mới (bỏ trống nếu chỉ đổi tên)</label>
+        <input type="file" id="editFile" accept=".json,application/json" style="margin-bottom:6px;font-size:12px;" />
+        <textarea id="editJsonText" placeholder="Dán JSON auth.json mới nếu muốn cập nhật token..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button id="btnEditCancel">Hủy</button>
+        <button id="btnEditSubmit" class="primary">Lưu thay đổi</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let STATE = null;
+    let SHOW_EMAIL = false;
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function toast(msg, isErr = false) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = 'toast show ' + (isErr ? 'err' : 'ok');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 3500);
+    }
+
+    function maskEmail(email) {
+      if (!email) return '—';
+      if (SHOW_EMAIL) return email;
+      const [u, d] = email.split('@');
+      if (!d) return '***';
+      return (u.slice(0, 2) + '***@' + d);
+    }
+
+    function fmtDuration(sec) {
+      if (typeof sec !== 'number' || sec < 0) return '';
+      if (sec < 60) return `${Math.round(sec)}s`;
+      const m = Math.floor(sec / 60);
+      if (m < 60) return `${m}p`;
+      const h = Math.floor(m / 60);
+      const rm = m % 60;
+      if (h < 24) return rm ? `${h}g${rm}p` : `${h}g`;
+      const d = Math.floor(h / 24);
+      const rh = h % 24;
+      return rh ? `${d}ng ${rh}g` : `${d}ng`;
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      if (isNaN(d)) return String(iso).slice(0, 10);
+      return d.toLocaleDateString('vi-VN');
+    }
+
+    function barClass(rem) {
+      if (typeof rem !== 'number') return 'f-yellow';
+      if (rem <= 15) return 'f-red';
+      if (rem <= 40) return 'f-yellow';
+      return 'f-green';
+    }
+
+    function classifyWin(win) {
+      if (!win || typeof win.limit_window_seconds !== 'number' || win.limit_window_seconds <= 0) return null;
+      const s = win.limit_window_seconds;
+      if (s >= 14400 && s <= 21600) return '5h';
+      if (s >= 432000 && s <= 864000) return 'tuần';
+      if (s >= 1728000 && s <= 3024000) return 'tháng';
+      if (s < 86400) return `${Math.round(s / 3600)}g`;
+      return `${Math.round(s / 86400)}ng`;
+    }
+
+    function is5hWin(win) {
+      return classifyWin(win) === '5h';
+    }
+
+    function pick5hWin(quota) {
+      if (!quota || quota.status !== 'ok') return null;
+      if (is5hWin(quota.primary)) return quota.primary;
+      if (is5hWin(quota.secondary)) return quota.secondary;
+      return null;
+    }
+
+    function pickLongWin(quota) {
+      if (!quota || quota.status !== 'ok') return { win: null, label: null };
+      const list = [quota.primary, quota.secondary]
+        .filter(w => w && typeof w.limit_window_seconds === 'number' && !is5hWin(w))
+        .sort((a, b) => a.limit_window_seconds - b.limit_window_seconds);
+      if (!list.length) return { win: null, label: null };
+      return { win: list[0], label: classifyWin(list[0]) };
+    }
+
+    function pickWarmupLabel(quota) {
+      if (!quota || quota.status !== 'ok') return null;
+      if (quota.warmup_window_label) return quota.warmup_window_label;
+      const list = [quota.primary, quota.secondary]
+        .filter(w => w && typeof w.limit_window_seconds === 'number' && w.limit_window_seconds > 0)
+        .sort((a, b) => a.limit_window_seconds - b.limit_window_seconds);
+      return list.length ? classifyWin(list[0]) : null;
+    }
+
+    function renderWindow(win, quota, emptyLabel = '—', prefixLabel = null) {
+      if (!quota || quota.status === 'unknown') {
+        return `<span class="hint">Chưa kiểm tra</span>`;
+      }
+      if (quota.status === 'expired') {
+        return `<span class="badge b-err">Hết hạn (401)</span>`;
+      }
+      if (quota.status === 'error') {
+        return `<span class="badge b-err" title="${esc(quota.error)}">Lỗi</span>`;
+      }
+      if (!win || typeof win.remaining_percent !== 'number') {
+        return `<span class="hint">${esc(emptyLabel)}</span>`;
+      }
+      const rem = Math.round(win.remaining_percent);
+      const resetTxt = typeof win.reset_after_seconds === 'number'
+        ? `Reset sau ${fmtDuration(win.reset_after_seconds)}`
+        : '';
+      const labelTxt = prefixLabel ? `[${prefixLabel}] ` : '';
+      return `
+        <div class="meter">
+          <div class="meter-top">
+            <strong>${esc(labelTxt)}Còn ${rem}%</strong>
+            <span class="hint">dùng ${Math.round(win.used_percent ?? 0)}%</span>
+          </div>
+          <div class="bar"><div class="fill ${barClass(rem)}" style="width:${rem}%"></div></div>
+          <div class="meter-sub">${esc(resetTxt)}</div>
+        </div>
+      `;
+    }
+
+    function renderPlanBadge(plan) {
+      const p = (plan || 'unknown').toLowerCase();
+      const cls = ['plus','team','business','pro','free'].includes(p) ? 'b-' + p : 'b-unknown';
+      return `<span class="badge ${cls}">${esc(p)}</span>`;
+    }
+
+    function fmtNum(n) {
+      if (typeof n !== 'number') return '—';
+      if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + 'M';
+      if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K';
+      return String(n);
+    }
+
+    function renderTokenStats(ts) {
+      const metaEl = document.getElementById('tokenStatsMeta');
+      const cardsEl = document.getElementById('tokenStatsCards');
+      const wrapEl = document.getElementById('tokenModelsWrap');
+      if (!ts || !ts.available) {
+        metaEl.textContent = 'Không tìm thấy thư mục .codex/sessions';
+        cardsEl.innerHTML = '';
+        wrapEl.innerHTML = '';
+        return;
+      }
+      metaEl.textContent = `Tổng hợp từ ${ts.scanned_files} phiên trong .codex/sessions (gộp mọi tài khoản trên máy)`;
+      const t = ts.today || {};
+      const w = ts.week || {};
+      const a = ts.all || {};
+      const cacheStr = b => (typeof b.cache_hit_percent === 'number' ? `${b.cache_hit_percent}%` : '—');
+      const cacheColor = b => {
+        if (typeof b.cache_hit_percent !== 'number') return 'var(--muted)';
+        if (b.cache_hit_percent >= 70) return 'var(--green)';
+        if (b.cache_hit_percent >= 40) return 'var(--yellow)';
+        return 'var(--red)';
+      };
+      cardsEl.innerHTML = `
+        <div class="stat"><div class="k">Hôm nay (${t.requests || 0} lượt)</div><div class="v">${fmtNum(t.total_tokens || 0)}</div><div class="hint">Cache: <strong style="color:${cacheColor(t)}">${cacheStr(t)}</strong></div></div>
+        <div class="stat"><div class="k">7 ngày (${w.requests || 0} lượt)</div><div class="v">${fmtNum(w.total_tokens || 0)}</div><div class="hint">Cache: <strong style="color:${cacheColor(w)}">${cacheStr(w)}</strong></div></div>
+        <div class="stat"><div class="k">Tất cả (${a.requests || 0} lượt)</div><div class="v">${fmtNum(a.total_tokens || 0)}</div><div class="hint">In ${fmtNum(a.input_tokens || 0)} • Out ${fmtNum(a.output_tokens || 0)}</div></div>
+        <div class="stat"><div class="k">Cache hit (tổng)</div><div class="v" style="color:${cacheColor(a)}">${cacheStr(a)}</div><div class="hint">Hit ${fmtNum(a.cached_input_tokens || 0)} / In ${fmtNum(a.input_tokens || 0)}</div></div>
+      `;
+      const models = ts.by_model || [];
+      if (!models.length) {
+        wrapEl.innerHTML = '<div class="hint">Chưa có dữ liệu token_usage_record trong các phiên local.</div>';
+        return;
+      }
+      wrapEl.innerHTML = `
+        <table style="min-width:640px;">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Lượt</th>
+              <th>Input</th>
+              <th>Cached In</th>
+              <th>Cache %</th>
+              <th>Output</th>
+              <th>Tổng</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${models.map(m => `
+              <tr>
+                <td><strong>${esc(m.model)}</strong></td>
+                <td>${m.requests}</td>
+                <td>${fmtNum(m.input_tokens)}</td>
+                <td>${fmtNum(m.cached_input_tokens)}</td>
+                <td style="color:${cacheColor(m)};font-weight:700;">${cacheStr(m)}</td>
+                <td>${fmtNum(m.output_tokens)}</td>
+                <td><strong>${fmtNum(m.total_tokens)}</strong></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function render(data) {
+      STATE = data;
+      const accounts = data.accounts || [];
+      const active = accounts.find(a => a.is_active) || accounts.find(a => a.same_account_id_as_active);
+      document.getElementById('activeSummary').textContent = active
+        ? `Đang dùng: ${active.name} (${(active.quota?.plan_type || active.meta?.plan_type || 'unknown').toUpperCase()}) • ${data.active_path}`
+        : `Đang dùng: [Không khớp thư mục nào] • ${data.active_path}`;
+
+      // Settings
+      const s = data.settings;
+      document.getElementById('chkAutoRotate').checked = !!s.auto_rotate;
+      document.getElementById('selStrategy').value = s.strategy || 'best_quota';
+      document.getElementById('numThreshold').value = s.threshold_percent ?? 5;
+      document.getElementById('numInterval').value = s.interval_seconds ?? 120;
+      document.getElementById('chkAutoSave').checked = !!s.auto_save_before_switch;
+      document.getElementById('chkAutoRefresh').checked = !!s.auto_refresh_token;
+      document.getElementById('chkAutoCheckQuota').checked = s.auto_check_quota !== false;
+      document.getElementById('chkAutoWarmup').checked = !!s.auto_warmup;
+      document.getElementById('chkStartup').checked = !!data.startup_enabled;
+      document.getElementById('chkAutoRestartApp').checked = !!s.auto_restart_app;
+      document.getElementById('chkAutoResumeCli').checked = !!s.auto_resume_cli;
+      document.getElementById('inpWarmupPrompt').value = s.warmup_prompt || 'Reply with OK';
+      renderPendingSessions(data.pending_sessions || []);
+      const st = data.auto_status || {};
+      document.getElementById('autoStatusText').textContent =
+        `Auto-Rotate: ${st.message || 'Đang tắt'}` + (st.last_check_at ? ` (lần cuối: ${new Date(st.last_check_at).toLocaleTimeString('vi-VN')})` : '');
+
+      // Stats
+      const inPool = accounts.filter(a => a.enabled).length;
+      const threshold = Number(s.threshold_percent ?? 5);
+      const okCount = accounts.filter(a => {
+        const q = a.quota;
+        if (!q || q.status !== 'ok') return false;
+        if (q.limit_reached || q.allowed === false) return false;
+        const p = q.primary?.remaining_percent;
+        const w = q.secondary?.remaining_percent;
+        if (typeof p === 'number' && p <= threshold) return false;
+        if (typeof w === 'number' && w <= threshold) return false;
+        return true;
+      }).length;
+      const lowCount = accounts.filter(a => {
+        const q = a.quota;
+        if (!q || q.status !== 'ok') return false;
+        if (q.limit_reached || q.allowed === false) return true;
+        const p = q.primary?.remaining_percent;
+        const w = q.secondary?.remaining_percent;
+        return (typeof p === 'number' && p <= threshold) || (typeof w === 'number' && w <= threshold);
+      }).length;
+      const errCount = accounts.filter(a => a.quota && (a.quota.status === 'expired' || a.quota.status === 'error')).length;
+
+      document.getElementById('stats').innerHTML = `
+        <div class="stat"><div class="k">Tổng tài khoản</div><div class="v">${accounts.length}</div></div>
+        <div class="stat"><div class="k">Trong list xoay</div><div class="v" style="color:var(--blue)">${inPool}</div></div>
+        <div class="stat"><div class="k">Còn đủ quota</div><div class="v" style="color:var(--green)">${okCount}</div></div>
+        <div class="stat"><div class="k">Hết / sắp hết</div><div class="v" style="color:var(--yellow)">${lowCount}</div></div>
+        <div class="stat"><div class="k">Lỗi / 401</div><div class="v" style="color:var(--red)">${errCount}</div></div>
+      `;
+
+      // Table
+      const tbody = document.getElementById('tbody');
+      tbody.innerHTML = accounts.map((a, idx) => {
+        const m = a.meta || {};
+        const q = a.quota || {};
+        const plan = q.plan_type || m.plan_type || 'unknown';
+        const rowCls = [a.is_active ? 'active-row' : '', !a.enabled ? 'disabled-row' : ''].join(' ');
+        const credits = q.credits?.has_credits ? `<div class="hint">Credits: ${esc(q.credits.balance)}</div>` : '';
+        const tokenBadge = m.token_expired ? `<span class="badge b-err" title="JWT access_token hết hạn, thử dùng hoặc refresh">Token cũ</span>` : '';
+        return `
+          <tr class="${rowCls}" data-name="${esc(a.name)}" draggable="true">
+            <td style="width:58px;white-space:nowrap;">
+              <span class="drag-handle" title="Kéo để sắp xếp thứ tự ưu tiên">
+                <span class="drag-idx">${idx + 1}</span>
+                <span>⋮⋮</span>
+              </span>
+            </td>
+            <td>
+              <div class="acc-name">
+                ${esc(a.name)}
+                ${a.is_active ? '<span class="badge b-active">Đang dùng</span>' : ''}
+                ${tokenBadge}
+              </div>
+              <div class="acc-sub">${esc(maskEmail(m.email))}</div>
+            </td>
+            <td>
+              ${renderPlanBadge(plan)}
+              <div class="hint" style="margin-top:3px;">Hạn: ${esc(fmtDate(m.subscription_until))}</div>
+              ${credits}
+            </td>
+            <td>${renderWindow(pick5hWin(q), q, 'Không có cây 5h')}</td>
+            <td>${(() => { const lw = pickLongWin(q); return renderWindow(lw.win, q, '—', lw.label); })()}</td>
+            <td>
+              <label class="switch" title="${a.enabled ? 'Đang trong list xoay' : 'Đã loại khỏi list xoay'}">
+                <input type="checkbox" data-act="toggle" ${a.enabled ? 'checked' : ''} />
+                <span class="slider"></span>
+              </label>
+            </td>
+            <td>
+              <input type="text" class="note-input" data-act="note" value="${esc(a.note)}" placeholder="Ghi chú..." />
+            </td>
+            <td>
+              <div class="row-actions">
+                <button class="small" data-act="check">Check</button>
+                <button class="small" data-act="warmup" ${q.status === 'ok' && !pickWarmupLabel(q) ? 'disabled' : ''} title="${q.status === 'ok' && !pickWarmupLabel(q) ? 'Tài khoản này không có cây quota nào' : `Gửi 1 prompt nhẹ để bắt đầu đếm ngược cây ${pickWarmupLabel(q) || 'quota'}`}">${esc(pickWarmupLabel(q) || 'Kích')}</button>
+                <button class="small" data-act="refresh-tok" title="Làm mới access_token bằng refresh_token">Refresh</button>
+                <button class="small primary" data-act="switch" ${a.is_active?'disabled':''}>Dùng</button>
+                <button class="small" data-act="edit" title="Đổi tên hoặc thay file auth.json">Sửa</button>
+                <button class="small danger" data-act="delete" title="Xóa tài khoản (chuyển vào .trash)">Xóa</button>
+                <button class="small" data-act="save" title="Lưu ngược auth.json từ .codex về thư mục này">Lưu</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      // Token & cache stats
+      renderTokenStats(data.token_stats);
+
+      // Logs
+      const logs = data.logs || [];
+      document.getElementById('logs').innerHTML = logs.length
+        ? logs.map(l => `
+            <div class="log-item">
+              <span class="log-time">${esc(new Date(l.time).toLocaleTimeString('vi-VN'))}</span>
+              <span class="log-${esc(l.level)}">${esc(l.message)}</span>
+            </div>
+          `).join('')
+        : '<div class="hint">Chưa có log.</div>';
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { 'Content-Type': 'application/json' },
+        ...opts,
+      });
+      const data = await res.json();
+      if (!res.ok || data.ok === false) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function refresh() {
+      try {
+        const data = await api('/api/state');
+        render(data);
+      } catch (e) {
+        toast('Lỗi tải trạng thái: ' + e.message, true);
+      }
+    }
+
+    async function checkOne(name, btn) {
+      if (btn) { btn.disabled = true; btn.textContent = '...'; }
+      try {
+        await api('/api/check', { method: 'POST', body: JSON.stringify({ name }) });
+        await refresh();
+      } catch (e) {
+        toast('Lỗi check: ' + e.message, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Check'; }
+      }
+    }
+
+    async function checkAll() {
+      const btn = document.getElementById('btnCheckAll');
+      btn.disabled = true; btn.textContent = 'Đang kiểm tra...';
+      try {
+        await api('/api/check', { method: 'POST', body: JSON.stringify({ all: true }) });
+        toast('Đã kiểm tra quota tất cả tài khoản.');
+        await refresh();
+      } catch (e) {
+        toast('Lỗi: ' + e.message, true);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Kiểm tra Quota tất cả';
+      }
+    }
+
+    async function switchAcc(name) {
+      try {
+        const r = await api('/api/switch', { method: 'POST', body: JSON.stringify({ name }) });
+        toast(r.message);
+        await refresh();
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    async function rotateNow() {
+      const btn = document.getElementById('btnRotate');
+      btn.disabled = true; btn.textContent = 'Đang xoay...';
+      try {
+        const r = await api('/api/rotate', { method: 'POST', body: JSON.stringify({ check_fresh: true }) });
+        toast(r.message);
+        await refresh();
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Xoay nhanh ngay';
+      }
+    }
+
+    async function saveActive(name) {
+      try {
+        const r = await api('/api/save-active', { method: 'POST', body: JSON.stringify({ name }) });
+        toast(r.message);
+        await refresh();
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    async function toggleAcc(name, enabled) {
+      try {
+        await api('/api/account/update', { method: 'POST', body: JSON.stringify({ name, enabled }) });
+        await refresh();
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    async function saveNote(name, note) {
+      try {
+        await api('/api/account/update', { method: 'POST', body: JSON.stringify({ name, note }) });
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    async function reorderAccounts(orderedNames) {
+      try {
+        await api('/api/account/reorder', { method: 'POST', body: JSON.stringify({ order: orderedNames }) });
+        toast('Đã lưu thứ tự ưu tiên mới.');
+        await refresh();
+      } catch (e) {
+        toast('Lỗi sắp xếp: ' + e.message, true);
+        await refresh();
+      }
+    }
+
+    async function refreshOneToken(name, btn) {
+      if (btn) { btn.disabled = true; btn.textContent = '...'; }
+      try {
+        const r = await api('/api/refresh-token', { method: 'POST', body: JSON.stringify({ name }) });
+        toast(r.message);
+        await refresh();
+      } catch (e) {
+        toast('Refresh lỗi: ' + e.message, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Refresh'; }
+      }
+    }
+
+    async function refreshAllExpired() {
+      const btn = document.getElementById('btnRefreshExpired');
+      btn.disabled = true; btn.textContent = 'Đang refresh...';
+      try {
+        const r = await api('/api/refresh-token', { method: 'POST', body: JSON.stringify({ all_expired: true }) });
+        toast(r.message, r.failed > 0 && r.refreshed === 0);
+        await refresh();
+      } catch (e) {
+        toast('Lỗi: ' + e.message, true);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Refresh token cũ';
+      }
+    }
+
+    async function warmupOne(name, btn) {
+      if (btn) { btn.disabled = true; btn.textContent = '...'; }
+      try {
+        const prompt = document.getElementById('inpWarmupPrompt').value.trim();
+        const r = await api('/api/warmup', { method: 'POST', body: JSON.stringify({ name, force: true, prompt }) });
+        toast(r.message);
+        await refresh();
+      } catch (e) {
+        toast('Kích hoạt lỗi: ' + e.message, true);
+      } finally {
+        await refresh();
+      }
+    }
+
+    async function warmupAllFull() {
+      const btn = document.getElementById('btnWarmupFull');
+      btn.disabled = true; btn.textContent = 'Đang kích hoạt...';
+      try {
+        const r = await api('/api/warmup', { method: 'POST', body: JSON.stringify({ all_full: true, only_enabled: true }) });
+        toast(r.message, r.failed > 0 && r.triggered === 0);
+        await refresh();
+      } catch (e) {
+        toast('Lỗi: ' + e.message, true);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Kích hoạt TK 100%';
+      }
+    }
+
+    function renderPendingSessions(list) {
+      const panel = document.getElementById('pendingPanel');
+      const wrap = document.getElementById('pendingList');
+      if (!list || !list.length) {
+        panel.style.display = 'none';
+        wrap.innerHTML = '';
+        return;
+      }
+      panel.style.display = 'block';
+      wrap.innerHTML = list.map(item => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-top:1px dashed rgba(245,158,11,.3);flex-wrap:wrap;">
+          <div style="font-size:12px;">
+            <strong title="${esc(item.thread_id || item.file)}">${esc(item.title || item.thread_id || item.file)}</strong>
+            ${item.project ? `<span class="badge b-team" style="margin-left:6px;text-transform:none;" title="${esc(item.cwd || '')}">${esc(item.project)}</span>` : ''}
+            <span class="hint" style="margin-left:6px;">(${esc(item.state_label || item.last_state)} • cách đây ${item.age_minutes}p)</span>
+          </div>
+          <div class="row-actions">
+            ${item.thread_id ? `<button class="small primary" onclick="resumePending('${esc(item.thread_id)}')">Tiếp tục (CLI)</button>` : ''}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function resumePending(threadId) {
+      try {
+        const r = await api('/api/sessions/resume', { method: 'POST', body: JSON.stringify({ thread_id: threadId }) });
+        toast(r.message);
+        await refresh();
+      } catch (e) {
+        toast('Resume lỗi: ' + e.message, true);
+      }
+    }
+
+    async function restartChatGPTApp() {
+      const btn = document.getElementById('btnRestartApp');
+      if (!confirm('Kiểm tra đoạn chat dở, sau đó tắt và bật lại ChatGPT app?')) return;
+      btn.disabled = true; btn.textContent = 'Đang restart...';
+      try {
+        const r = await api('/api/app/restart', { method: 'POST', body: JSON.stringify({}) });
+        toast(r.message);
+        await refresh();
+      } catch (e) {
+        toast('Restart lỗi: ' + e.message, true);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Restart ChatGPT';
+      }
+    }
+
+    async function saveSettings() {
+      try {
+        await api('/api/settings', {
+          method: 'POST',
+          body: JSON.stringify({
+            auto_rotate: document.getElementById('chkAutoRotate').checked,
+            strategy: document.getElementById('selStrategy').value,
+            threshold_percent: Number(document.getElementById('numThreshold').value),
+            interval_seconds: Number(document.getElementById('numInterval').value),
+            auto_save_before_switch: document.getElementById('chkAutoSave').checked,
+            auto_refresh_token: document.getElementById('chkAutoRefresh').checked,
+            auto_check_quota: document.getElementById('chkAutoCheckQuota').checked,
+            auto_warmup: document.getElementById('chkAutoWarmup').checked,
+            auto_restart_app: document.getElementById('chkAutoRestartApp').checked,
+            auto_resume_cli: document.getElementById('chkAutoResumeCli').checked,
+            warmup_prompt: document.getElementById('inpWarmupPrompt').value.trim() || 'Reply with OK',
+          }),
+        });
+        toast('Đã lưu cài đặt.');
+        await refresh();
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    const tbodyEl = document.getElementById('tbody');
+    let dragSrcName = null;
+
+    tbodyEl.addEventListener('dragstart', e => {
+      const row = e.target.closest('tr[data-name]');
+      if (!row) return;
+      if (e.target.closest('input, button, label, select')) {
+        e.preventDefault();
+        return;
+      }
+      dragSrcName = row.dataset.name;
+      row.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', dragSrcName);
+    });
+
+    tbodyEl.addEventListener('dragover', e => {
+      if (!dragSrcName) return;
+      const row = e.target.closest('tr[data-name]');
+      if (!row || row.dataset.name === dragSrcName) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      tbodyEl.querySelectorAll('tr.drop-above, tr.drop-below').forEach(r => r.classList.remove('drop-above', 'drop-below'));
+      const rect = row.getBoundingClientRect();
+      const after = (e.clientY - rect.top) > rect.height / 2;
+      row.classList.add(after ? 'drop-below' : 'drop-above');
+    });
+
+    tbodyEl.addEventListener('dragleave', e => {
+      const row = e.target.closest('tr[data-name]');
+      if (row && !row.contains(e.relatedTarget)) {
+        row.classList.remove('drop-above', 'drop-below');
+      }
+    });
+
+    tbodyEl.addEventListener('drop', e => {
+      if (!dragSrcName) return;
+      e.preventDefault();
+      const targetRow = e.target.closest('tr[data-name]');
+      const rows = Array.from(tbodyEl.querySelectorAll('tr[data-name]'));
+      const names = rows.map(r => r.dataset.name);
+      rows.forEach(r => r.classList.remove('drop-above', 'drop-below', 'dragging'));
+
+      if (!targetRow || targetRow.dataset.name === dragSrcName) {
+        dragSrcName = null;
+        return;
+      }
+      const rect = targetRow.getBoundingClientRect();
+      const insertAfter = (e.clientY - rect.top) > rect.height / 2;
+      const fromIdx = names.indexOf(dragSrcName);
+      if (fromIdx === -1) { dragSrcName = null; return; }
+      names.splice(fromIdx, 1);
+      let toIdx = names.indexOf(targetRow.dataset.name);
+      if (insertAfter) toIdx += 1;
+      names.splice(toIdx, 0, dragSrcName);
+      dragSrcName = null;
+      reorderAccounts(names);
+    });
+
+    tbodyEl.addEventListener('dragend', () => {
+      dragSrcName = null;
+      tbodyEl.querySelectorAll('tr.drop-above, tr.drop-below, tr.dragging').forEach(r => r.classList.remove('drop-above', 'drop-below', 'dragging'));
+    });
+
+    tbodyEl.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-act]');
+      if (!btn) return;
+      const row = btn.closest('tr[data-name]');
+      if (!row) return;
+      const name = row.dataset.name;
+      const act = btn.dataset.act;
+      if (act === 'check') checkOne(name, btn);
+      else if (act === 'warmup') warmupOne(name, btn);
+      else if (act === 'refresh-tok') refreshOneToken(name, btn);
+      else if (act === 'switch') switchAcc(name);
+      else if (act === 'edit') openEditModal(name);
+      else if (act === 'delete') deleteAcc(name);
+      else if (act === 'save') saveActive(name);
+    });
+    tbodyEl.addEventListener('change', e => {
+      const inp = e.target.closest('input[data-act="toggle"]');
+      if (!inp) return;
+      const row = inp.closest('tr[data-name]');
+      if (row) toggleAcc(row.dataset.name, inp.checked);
+    });
+    tbodyEl.addEventListener('focusout', e => {
+      const inp = e.target.closest('input[data-act="note"]');
+      if (!inp) return;
+      const row = inp.closest('tr[data-name]');
+      if (row) saveNote(row.dataset.name, inp.value);
+    });
+
+    let EDIT_OLD_NAME = null;
+    let OAUTH_POLL_TIMER = null;
+
+    function stopOauthPoll() {
+      if (OAUTH_POLL_TIMER) {
+        clearInterval(OAUTH_POLL_TIMER);
+        OAUTH_POLL_TIMER = null;
+      }
+    }
+
+    function updateAddSourceUI() {
+      const src = document.getElementById('addSource').value;
+      document.getElementById('addJsonWrap').style.display = src === 'json' ? 'block' : 'none';
+      document.getElementById('btnAddSubmit').textContent = src === 'oauth' ? 'Đăng nhập & Lấy auth' : 'Thêm';
+    }
+
+    function openAddModal() {
+      stopOauthPoll();
+      document.getElementById('addName').value = '';
+      document.getElementById('addNote').value = '';
+      document.getElementById('addJsonText').value = '';
+      document.getElementById('addFile').value = '';
+      document.getElementById('addEnabled').checked = true;
+      document.getElementById('addSource').value = 'oauth';
+      document.getElementById('addOauthStatus').style.display = 'none';
+      document.getElementById('addOauthLinkWrap').style.display = 'none';
+      document.getElementById('btnAddSubmit').disabled = false;
+      updateAddSourceUI();
+      document.getElementById('modalAdd').classList.add('open');
+    }
+
+    function openEditModal(name) {
+      EDIT_OLD_NAME = name;
+      document.getElementById('editName').value = name;
+      document.getElementById('editJsonText').value = '';
+      document.getElementById('editFile').value = '';
+      document.getElementById('modalEdit').classList.add('open');
+    }
+
+    async function deleteAcc(name) {
+      const ok = confirm(`Xóa tài khoản "${name}" khỏi danh sách?\n(Thư mục sẽ được chuyển vào .trash để an toàn.)`);
+      if (!ok) return;
+      try {
+        const r = await api('/api/account/delete', { method: 'POST', body: JSON.stringify({ name }) });
+        toast(r.message);
+        await refresh();
+      } catch (e) {
+        toast('Xóa lỗi: ' + e.message, true);
+      }
+    }
+
+    document.getElementById('btnAddAccount').onclick = openAddModal;
+    document.getElementById('btnAddCancel').onclick = async () => {
+      stopOauthPoll();
+      if (document.getElementById('addSource').value === 'oauth') {
+        try { await api('/api/account/oauth-login/cancel', { method: 'POST', body: '{}' }); } catch {}
+      }
+      document.getElementById('modalAdd').classList.remove('open');
+    };
+    document.getElementById('btnEditCancel').onclick = () => document.getElementById('modalEdit').classList.remove('open');
+    document.getElementById('addSource').addEventListener('change', updateAddSourceUI);
+    document.getElementById('addFile').addEventListener('change', async e => {
+      const file = e.target.files && e.target.files[0];
+      if (file) document.getElementById('addJsonText').value = await file.text();
+    });
+    document.getElementById('editFile').addEventListener('change', async e => {
+      const file = e.target.files && e.target.files[0];
+      if (file) document.getElementById('editJsonText').value = await file.text();
+    });
+    document.getElementById('btnAddSubmit').onclick = async () => {
+      const btn = document.getElementById('btnAddSubmit');
+      const src = document.getElementById('addSource').value;
+      const name = document.getElementById('addName').value.trim();
+      const note = document.getElementById('addNote').value.trim();
+      const enabled = document.getElementById('addEnabled').checked;
+
+      if (src === 'oauth') {
+        btn.disabled = true;
+        const box = document.getElementById('addOauthStatus');
+        const msgEl = document.getElementById('addOauthMsg');
+        const linkWrap = document.getElementById('addOauthLinkWrap');
+        const linkEl = document.getElementById('addOauthLink');
+        box.style.display = 'block';
+        linkWrap.style.display = 'none';
+        msgEl.textContent = 'Đang mở trình duyệt để đăng nhập ChatGPT...';
+        try {
+          await api('/api/account/oauth-login/start', {
+            method: 'POST',
+            body: JSON.stringify({ name, note, enabled }),
+          });
+          stopOauthPoll();
+          OAUTH_POLL_TIMER = setInterval(async () => {
+            try {
+              const stRes = await api('/api/account/oauth-login/status');
+              const st = stRes.login || {};
+              msgEl.textContent = st.message || 'Đang chờ đăng nhập...';
+              if (st.auth_url) {
+                linkEl.href = st.auth_url;
+                linkWrap.style.display = 'block';
+              }
+              if (st.status === 'success') {
+                stopOauthPoll();
+                toast(st.message || 'Đã thêm tài khoản thành công.');
+                document.getElementById('modalAdd').classList.remove('open');
+                btn.disabled = false;
+                await refresh();
+              } else if (st.status === 'error' || st.status === 'cancelled') {
+                stopOauthPoll();
+                toast(st.message || 'Đăng nhập chưa hoàn tất.', true);
+                btn.disabled = false;
+              }
+            } catch {}
+          }, 1500);
+        } catch (e) {
+          toast('Không mở được đăng nhập: ' + e.message, true);
+          msgEl.textContent = e.message;
+          btn.disabled = false;
+        }
+        return;
+      }
+
+      btn.disabled = true;
+      try {
+        const r = await api('/api/account/add', {
+          method: 'POST',
+          body: JSON.stringify({
+            source: src,
+            name,
+            auth_text: document.getElementById('addJsonText').value,
+            note,
+            enabled,
+          }),
+        });
+        toast(r.message);
+        document.getElementById('modalAdd').classList.remove('open');
+        await refresh();
+      } catch (e) {
+        toast('Thêm lỗi: ' + e.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    document.getElementById('btnEditSubmit').onclick = async () => {
+      if (!EDIT_OLD_NAME) return;
+      const btn = document.getElementById('btnEditSubmit');
+      btn.disabled = true;
+      try {
+        let curName = EDIT_OLD_NAME;
+        const newName = document.getElementById('editName').value.trim();
+        if (newName && newName !== EDIT_OLD_NAME) {
+          const r = await api('/api/account/rename', { method: 'POST', body: JSON.stringify({ old_name: EDIT_OLD_NAME, new_name: newName }) });
+          toast(r.message);
+          curName = newName;
+        }
+        const authText = document.getElementById('editJsonText').value.trim();
+        if (authText) {
+          const r = await api('/api/account/replace-auth', { method: 'POST', body: JSON.stringify({ name: curName, auth_text: authText }) });
+          toast(r.message);
+        }
+        document.getElementById('modalEdit').classList.remove('open');
+        await refresh();
+      } catch (e) {
+        toast('Sửa lỗi: ' + e.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    document.getElementById('chkStartup').addEventListener('change', async e => {
+      try {
+        const r = await api('/api/startup', { method: 'POST', body: JSON.stringify({ enabled: e.target.checked }) });
+        toast(r.message);
+        e.target.checked = !!r.startup_enabled;
+      } catch (err) {
+        toast('Lỗi: ' + err.message, true);
+        e.target.checked = !e.target.checked;
+      }
+    });
+
+    document.getElementById('btnCheckAll').onclick = checkAll;
+    document.getElementById('btnRestartApp').onclick = restartChatGPTApp;
+    document.getElementById('btnScanPending').onclick = async () => {
+      const r = await api('/api/sessions/scan', { method: 'POST', body: '{}' });
+      renderPendingSessions(r.pending_sessions || []);
+      toast(r.pending_sessions?.length ? `Phát hiện ${r.pending_sessions.length} đoạn chat đang dở.` : 'Không có đoạn chat nào đang dở.');
+    };
+    document.getElementById('btnClearPending').onclick = async () => {
+      await api('/api/sessions/clear', { method: 'POST', body: '{}' });
+      renderPendingSessions([]);
+    };
+    document.getElementById('chkAutoRestartApp').addEventListener('change', async () => {
+      await saveSettings();
+    });
+    document.getElementById('btnRefreshTokens').onclick = async () => {
+      const btn = document.getElementById('btnRefreshTokens');
+      btn.disabled = true; btn.textContent = 'Đang tính...';
+      try {
+        const r = await api('/api/token-stats');
+        renderTokenStats(r.token_stats);
+        toast('Đã làm mới thống kê token & cache.');
+      } catch (e) {
+        toast('Lỗi: ' + e.message, true);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Làm mới thống kê';
+      }
+    };
+    document.getElementById('btnWarmupFull').onclick = warmupAllFull;
+    document.getElementById('btnRefreshExpired').onclick = refreshAllExpired;
+    document.getElementById('chkAutoCheckQuota').addEventListener('change', async () => {
+      await saveSettings();
+    });
+    document.getElementById('chkAutoWarmup').addEventListener('change', async () => {
+      await saveSettings();
+    });
+    document.getElementById('btnRotate').onclick = rotateNow;
+    document.getElementById('btnRefresh').onclick = refresh;
+    document.getElementById('btnSaveSettings').onclick = saveSettings;
+    document.getElementById('btnToggleEmail').onclick = () => {
+      SHOW_EMAIL = !SHOW_EMAIL;
+      document.getElementById('btnToggleEmail').textContent = SHOW_EMAIL ? 'Ẩn email' : 'Hiện email';
+      if (STATE) render(STATE);
+    };
+
+    refresh();
+    setInterval(refresh, 15000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# Sensitive Codex credentials & personal pool config (NEVER commit)
+accounts/
+.codex/
+**/auth.json
+**/auth.json.*
+auth.json
+auth.json.*
+pool-config.json
+pool-config.json.*
+.trash/
+
+# Runtime / temp / Python cache
+__pycache__/
+*.py[cod]
+*.bak
+*.tmp
+*.log
+*.zip
+.env
+.env.*
+*.code-workspace
+.DS_Store
+Thumbs.db
