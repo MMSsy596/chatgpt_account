@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parent
+ACCOUNTS_DIR = ROOT_DIR / "accounts"
 CODEX_DIR = pathlib.Path.home() / ".codex"
 ACTIVE_AUTH = CODEX_DIR / "auth.json"
 BACKUP_AUTH = CODEX_DIR / "auth.json.bak"
@@ -318,16 +319,36 @@ def save_config(cfg: dict[str, Any]) -> None:
         os.replace(tmp, CONFIG_FILE)
 
 
+def get_account_dir(name: str) -> pathlib.Path:
+    """Resolve an account directory inside accounts/ first, falling back to ROOT_DIR for legacy layouts."""
+    in_accounts = ACCOUNTS_DIR / name
+    if in_accounts.is_dir():
+        return in_accounts
+    in_root = ROOT_DIR / name
+    if in_root.is_dir():
+        return in_root
+    return in_accounts
+
+
 def discover_account_dirs() -> list[tuple[str, pathlib.Path]]:
     result: list[tuple[str, pathlib.Path]] = []
-    for entry in sorted(ROOT_DIR.iterdir(), key=lambda p: p.name.lower()):
-        if not entry.is_dir():
+    seen: set[str] = set()
+    scan_roots = [ACCOUNTS_DIR, ROOT_DIR]
+    for base in scan_roots:
+        if not base.is_dir():
             continue
-        if entry.name.startswith(".") or entry.name == "__pycache__":
-            continue
-        auth_file = entry / "auth.json"
-        if auth_file.is_file():
-            result.append((entry.name, auth_file))
+        for entry in sorted(base.iterdir(), key=lambda p: p.name.lower()):
+            if not entry.is_dir():
+                continue
+            if entry.name.startswith(".") or entry.name in ("__pycache__", "accounts"):
+                continue
+            if entry.name in seen:
+                continue
+            auth_file = entry / "auth.json"
+            if auth_file.is_file():
+                result.append((entry.name, auth_file))
+                seen.add(entry.name)
+    result.sort(key=lambda item: item[0].lower())
     return result
 
 
@@ -400,7 +421,7 @@ def add_account(
     # Always prefer email as folder name to avoid duplicates; fallback to provided name / timestamp
     if email_str:
         final_name = email_str
-        if (ROOT_DIR / final_name).exists():
+        if get_account_dir(final_name).exists():
             # Same email but different workspace/account_id (e.g. Plus vs Team)
             suffix = plan_type or str(new_account_id)[:8] or "alt"
             final_name = f"{email_str}__{suffix}"
@@ -414,8 +435,9 @@ def add_account(
         return False, clean_or_err, None
     final_name = clean_or_err
 
-    folder = ROOT_DIR / final_name
-    if folder.exists():
+    ACCOUNTS_DIR.mkdir(parents=True, exist_ok=True)
+    folder = ACCOUNTS_DIR / final_name
+    if folder.exists() or (ROOT_DIR / final_name).exists():
         return False, f"Tài khoản '{final_name}' đã tồn tại.", None
 
     folder.mkdir(parents=True, exist_ok=False)
@@ -444,11 +466,12 @@ def rename_account(old_name: str, new_name: str) -> tuple[bool, str]:
     if old_name == new_name:
         return True, "Tên mới trùng với tên cũ."
 
-    old_dir = ROOT_DIR / old_name
-    new_dir = ROOT_DIR / new_name
+    old_dir = get_account_dir(old_name)
+    ACCOUNTS_DIR.mkdir(parents=True, exist_ok=True)
+    new_dir = ACCOUNTS_DIR / new_name
     if not old_dir.is_dir() or not (old_dir / "auth.json").is_file():
         return False, f"Không tìm thấy tài khoản '{old_name}'."
-    if new_dir.exists():
+    if new_dir.exists() or (ROOT_DIR / new_name).exists():
         return False, f"Đã tồn tại thư mục tài khoản '{new_name}'."
 
     old_dir.rename(new_dir)
@@ -470,7 +493,7 @@ def rename_account(old_name: str, new_name: str) -> tuple[bool, str]:
 
 
 def replace_account_auth(name: str, auth_text: str) -> tuple[bool, str]:
-    target_dir = ROOT_DIR / name
+    target_dir = get_account_dir(name)
     auth_path = target_dir / "auth.json"
     if not target_dir.is_dir() or not auth_path.is_file():
         return False, f"Không tìm thấy tài khoản '{name}'."
@@ -618,7 +641,7 @@ def cancel_oauth_login() -> tuple[bool, str]:
 
 
 def delete_account(name: str) -> tuple[bool, str]:
-    target_dir = ROOT_DIR / name
+    target_dir = get_account_dir(name)
     auth_path = target_dir / "auth.json"
     if not target_dir.is_dir() or not auth_path.is_file():
         return False, f"Không tìm thấy tài khoản '{name}'."
@@ -868,7 +891,7 @@ def fetch_quota_for_file(auth_path: pathlib.Path) -> dict[str, Any]:
 
 
 def refresh_account_token(name: str) -> tuple[bool, str]:
-    auth_path = ROOT_DIR / name / "auth.json"
+    auth_path = get_account_dir(name) / "auth.json"
     if not auth_path.is_file():
         return False, f"Không tìm thấy thư mục tài khoản '{name}'."
     data = load_json_file(auth_path)
@@ -950,7 +973,7 @@ def refresh_account_token(name: str) -> tuple[bool, str]:
 
 
 def check_account_quota(name: str) -> dict[str, Any]:
-    auth_path = ROOT_DIR / name / "auth.json"
+    auth_path = get_account_dir(name) / "auth.json"
     if not auth_path.is_file():
         return {"status": "error", "checked_at": now_iso(), "error": "Không tìm thấy thư mục tài khoản"}
     res = fetch_quota_for_file(auth_path)
@@ -994,7 +1017,7 @@ def quota_is_low(quota: dict[str, Any], threshold: float) -> tuple[bool, str]:
 
 
 def save_active_to_account(name: str, force: bool = False) -> tuple[bool, str]:
-    target_path = ROOT_DIR / name / "auth.json"
+    target_path = get_account_dir(name) / "auth.json"
     if not target_path.is_file():
         return False, f"Không tìm thấy thư mục tài khoản '{name}'."
     active_meta = parse_auth_metadata(ACTIVE_AUTH)
@@ -1292,7 +1315,7 @@ def restart_chatgpt_app(auto_resume_cli: bool | None = None) -> tuple[bool, str,
 
 
 def switch_to_account(name: str, reason: str = "thủ công") -> tuple[bool, str]:
-    target_path = ROOT_DIR / name / "auth.json"
+    target_path = get_account_dir(name) / "auth.json"
     if not target_path.is_file():
         return False, f"Không tìm thấy tài khoản '{name}'."
     target_meta = parse_auth_metadata(target_path)
@@ -1571,7 +1594,7 @@ def get_warmup_model() -> str:
 
 
 def warmup_account(name: str, prompt: str | None = None, force: bool = False) -> tuple[bool, str]:
-    auth_path = ROOT_DIR / name / "auth.json"
+    auth_path = get_account_dir(name) / "auth.json"
     if not auth_path.is_file():
         return False, f"Không tìm thấy thư mục tài khoản '{name}'."
 
