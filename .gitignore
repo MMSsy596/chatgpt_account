@@ -1,23 +1,19 @@
-# Sensitive Codex credentials & personal pool config (NEVER commit)
-accounts/
-.codex/
-**/auth.json
-**/auth.json.*
-auth.json
-auth.json.*
-pool-config.json
-pool-config.json.*
-.trash/
+# Ignore everything by default so email-named account folders, tokens, and configs can NEVER leak
+*
 
-# Runtime / temp / Python cache
-__pycache__/
-*.py[cod]
-*.bak
-*.tmp
-*.log
-*.zip
-.env
-.env.*
-*.code-workspace
-.DS_Store
-Thumbs.db
+# Allow only repository source, launcher, and documentation files
+!.gitignore
+!README.md
+!manager.py
+!manager.html
+!codex_auto.py
+!codex-auto.bat
+!switch-account.ps1
+!XoayTaiKhoan.bat
+!MoQuanLyCodex.bat
+!CodexManager.bat
+!KhoiDongAn.vbs
+!BatKhoiDongCungWindows.bat
+!TatKhoiDongCungWindows.bat
+!Setup.bat
+!setup.ps1
