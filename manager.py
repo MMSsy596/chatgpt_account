@@ -29,6 +29,7 @@ ACTIVE_AUTH = CODEX_DIR / "auth.json"
 BACKUP_AUTH = CODEX_DIR / "auth.json.bak"
 TEMP_AUTH = CODEX_DIR / "auth.json.tmp"
 CONFIG_FILE = ROOT_DIR / "pool-config.json"
+USAGE_HISTORY_FILE = ROOT_DIR / "usage-history.json"
 HTML_FILE = ROOT_DIR / "manager.html"
 
 USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
@@ -46,6 +47,190 @@ WARMUP_COOLDOWN_SECONDS = 20 * 60
 SESSIONS_DIR = CODEX_DIR / "sessions"
 TOKEN_STATS_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 TOKEN_STATS_TTL_SECONDS = 30.0
+USAGE_HISTORY_LOCK = threading.RLock()
+MAX_HISTORY_EVENTS = 40
+
+
+def load_usage_history() -> dict[str, Any]:
+    with USAGE_HISTORY_LOCK:
+        if USAGE_HISTORY_FILE.is_file():
+            raw = load_json_file(USAGE_HISTORY_FILE)
+            if isinstance(raw, dict) and isinstance(raw.get("accounts"), dict):
+                return raw
+        return {"accounts": {}}
+
+
+def save_usage_history(hist: dict[str, Any]) -> None:
+    with USAGE_HISTORY_LOCK:
+        tmp = USAGE_HISTORY_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(hist, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, USAGE_HISTORY_FILE)
+
+
+def record_quota_snapshot(account_name: str, quota: dict[str, Any]) -> None:
+    """Persist real consumption deltas (% used) and reset counts per account."""
+    if not quota or quota.get("status") != "ok":
+        return
+    with USAGE_HISTORY_LOCK:
+        hist = load_usage_history()
+        accs = hist["accounts"]
+        today = datetime.now().astimezone().strftime("%Y-%m-%d")
+        rec = accs.get(account_name)
+        if not isinstance(rec, dict):
+            rec = {
+                "last_updated": None,
+                "windows": {},
+                "today_date": today,
+                "today_consumed_5h": 0.0,
+                "today_consumed_long": 0.0,
+                "today_resets_5h": 0,
+                "today_resets_long": 0,
+                "total_consumed_5h": 0.0,
+                "total_consumed_long": 0.0,
+                "total_resets_5h": 0,
+                "total_resets_long": 0,
+                "events": [],
+            }
+            accs[account_name] = rec
+
+        if rec.get("today_date") != today:
+            rec["today_date"] = today
+            rec["today_consumed_5h"] = 0.0
+            rec["today_consumed_long"] = 0.0
+            rec["today_resets_5h"] = 0
+            rec["today_resets_long"] = 0
+
+        changed = False
+        windows_state = rec.setdefault("windows", {})
+        events = rec.setdefault("events", [])
+        now_str = now_iso()
+
+        for slot in ("primary", "secondary"):
+            win = quota.get(slot)
+            if not isinstance(win, dict):
+                continue
+            used = win.get("used_percent")
+            if not isinstance(used, (int, float)):
+                continue
+            used_val = round(float(used), 2)
+            reset_at = win.get("reset_at")
+            label = classify_window_label(win) or slot
+            is_short = is_5h_window(win)
+            prev = windows_state.get(slot)
+
+            if isinstance(prev, dict):
+                prev_used = float(prev.get("used_percent", used_val))
+                prev_reset = prev.get("reset_at")
+                reset_happened = False
+                # Detect reset when reset_at advances noticeably (> 60s) or used drops significantly (>= 10%)
+                if isinstance(reset_at, (int, float)) and isinstance(prev_reset, (int, float)):
+                    if (reset_at - prev_reset) > 60 and prev_used > 0:
+                        reset_happened = True
+                if not reset_happened and (prev_used - used_val) >= 10.0:
+                    reset_happened = True
+
+                if reset_happened:
+                    if is_short:
+                        rec["total_resets_5h"] = int(rec.get("total_resets_5h", 0)) + 1
+                        rec["today_resets_5h"] = int(rec.get("today_resets_5h", 0)) + 1
+                    else:
+                        rec["total_resets_long"] = int(rec.get("total_resets_long", 0)) + 1
+                        rec["today_resets_long"] = int(rec.get("today_resets_long", 0)) + 1
+                    events.insert(0, {
+                        "ts": now_str,
+                        "window": label,
+                        "type": "reset",
+                        "from": prev_used,
+                        "to": used_val,
+                    })
+                    changed = True
+
+                    # If user already consumed some % right after reset, count it
+                    if used_val > 0:
+                        if is_short:
+                            rec["total_consumed_5h"] = round(float(rec.get("total_consumed_5h", 0.0)) + used_val, 2)
+                            rec["today_consumed_5h"] = round(float(rec.get("today_consumed_5h", 0.0)) + used_val, 2)
+                        else:
+                            rec["total_consumed_long"] = round(float(rec.get("total_consumed_long", 0.0)) + used_val, 2)
+                            rec["today_consumed_long"] = round(float(rec.get("today_consumed_long", 0.0)) + used_val, 2)
+                elif used_val > prev_used:
+                    delta = round(used_val - prev_used, 2)
+                    if is_short:
+                        rec["total_consumed_5h"] = round(float(rec.get("total_consumed_5h", 0.0)) + delta, 2)
+                        rec["today_consumed_5h"] = round(float(rec.get("today_consumed_5h", 0.0)) + delta, 2)
+                    else:
+                        rec["total_consumed_long"] = round(float(rec.get("total_consumed_long", 0.0)) + delta, 2)
+                        rec["today_consumed_long"] = round(float(rec.get("today_consumed_long", 0.0)) + delta, 2)
+                    if delta >= 1.0:
+                        events.insert(0, {
+                            "ts": now_str,
+                            "window": label,
+                            "type": "consume",
+                            "delta": delta,
+                            "from": prev_used,
+                            "to": used_val,
+                        })
+                    changed = True
+
+                if prev.get("used_percent") != used_val or prev.get("reset_at") != reset_at:
+                    changed = True
+            else:
+                changed = True
+
+            windows_state[slot] = {
+                "label": label,
+                "used_percent": used_val,
+                "remaining_percent": round(max(0.0, min(100.0, 100.0 - used_val)), 2),
+                "reset_at": reset_at,
+                "limit_window_seconds": win.get("limit_window_seconds"),
+            }
+
+        if len(events) > MAX_HISTORY_EVENTS:
+            del events[MAX_HISTORY_EVENTS:]
+
+        if changed:
+            rec["last_updated"] = now_str
+            save_usage_history(hist)
+
+
+def _load_thread_account_map() -> tuple[dict[str, str], dict[str, str], dict[str, dict[str, Any]]]:
+    """Map account_id -> account_name, thread_id -> account_id, and aggregate SQLite tokens per account."""
+    id_to_name: dict[str, str] = {}
+    for name, auth_path in discover_account_dirs():
+        m = parse_auth_metadata(auth_path)
+        aid = m.get("account_id")
+        if aid:
+            id_to_name[str(aid)] = name
+
+    thread_to_aid: dict[str, str] = {}
+    db_totals: dict[str, dict[str, Any]] = {}
+    state_db = CODEX_DIR / "state_5.sqlite"
+    if state_db.is_file():
+        import sqlite3
+        conn = None
+        try:
+            conn = sqlite3.connect(f"file:{state_db.as_posix()}?mode=ro", uri=True, timeout=2.0)
+            cur = conn.cursor()
+            rows = cur.execute("SELECT id, creator_account_id, tokens_used FROM threads").fetchall()
+            for tid, aid, toks in rows:
+                aid_s = str(aid) if aid else ""
+                if tid and aid_s:
+                    thread_to_aid[str(tid)] = aid_s
+                label = id_to_name.get(aid_s) if aid_s else None
+                if not label:
+                    continue
+                b = db_totals.setdefault(label, {"threads": 0, "tokens_used": 0})
+                b["threads"] += 1
+                b["tokens_used"] += int(toks or 0)
+        except Exception:
+            pass
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    return id_to_name, thread_to_aid, db_totals
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "settings": {
@@ -81,7 +266,7 @@ def now_iso() -> str:
 
 
 def compute_local_token_stats(force: bool = False) -> dict[str, Any]:
-    """Aggregate real token & prompt-cache stats from local ~/.codex/sessions/*.jsonl."""
+    """Aggregate real token & prompt-cache stats from local ~/.codex/sessions/*.jsonl, split by account."""
     now = time.time()
     with STATE_LOCK:
         if (
@@ -107,18 +292,34 @@ def compute_local_token_stats(force: bool = False) -> dict[str, Any]:
         b["cache_hit_percent"] = round((b["cached_input_tokens"] / inp) * 100.0, 1) if inp > 0 else None
         return b
 
+    id_to_name, thread_to_aid, db_totals = _load_thread_account_map()
+    import re as _re
+    uuid_re = _re.compile(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", _re.IGNORECASE)
+
     today_prefix = datetime.now().astimezone().strftime("%Y-%m-%d")
     cutoff_7d = now - (7 * 86400)
     today_bucket = empty_bucket()
     week_bucket = empty_bucket()
     all_bucket = empty_bucket()
     by_model: dict[str, dict[str, Any]] = {}
+    by_account: dict[str, dict[str, dict[str, Any]]] = {}
     scanned_files = 0
+
+    def ensure_acc(acc_key: str) -> dict[str, dict[str, Any]]:
+        if acc_key not in by_account:
+            by_account[acc_key] = {
+                "today": empty_bucket(),
+                "week": empty_bucket(),
+                "all": empty_bucket(),
+            }
+        return by_account[acc_key]
 
     if SESSIONS_DIR.is_dir():
         files = sorted(SESSIONS_DIR.rglob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
-        for fp in files[:60]:
+        for fp in files[:80]:
             scanned_files += 1
+            file_matches = uuid_re.findall(fp.name)
+            file_thread_id = file_matches[-1] if file_matches else ""
             try:
                 with fp.open("r", encoding="utf-8", errors="replace") as f:
                     for line in f:
@@ -144,6 +345,11 @@ def compute_local_token_stats(force: bool = False) -> dict[str, Any]:
                         reas = int(usage.get("reasoning_output_tokens") or 0)
                         tot = int(usage.get("total_tokens") or (inp + out))
                         model = str(payload.get("model") or "unknown")
+                        tid = str(payload.get("thread_id") or file_thread_id or "")
+                        aid = thread_to_aid.get(tid, "")
+                        acc_label = id_to_name.get(aid) if aid else None
+                        if not acc_label:
+                            acc_label = "Không rõ (tài khoản cũ)"
 
                         ts_str = str(obj.get("timestamp") or "")
                         is_today = False
@@ -173,6 +379,13 @@ def compute_local_token_stats(force: bool = False) -> dict[str, Any]:
                         if model not in by_model:
                             by_model[model] = empty_bucket()
                         add_to(by_model[model])
+
+                        acc_buckets = ensure_acc(acc_label)
+                        add_to(acc_buckets["all"])
+                        if is_7d:
+                            add_to(acc_buckets["week"])
+                        if is_today:
+                            add_to(acc_buckets["today"])
             except Exception:
                 continue
 
@@ -182,6 +395,41 @@ def compute_local_token_stats(force: bool = False) -> dict[str, Any]:
     ]
     model_rows.sort(key=lambda r: r["total_tokens"], reverse=True)
 
+    # Ensure every known account appears in comparison list
+    for name in id_to_name.values():
+        ensure_acc(name)
+
+    hist = load_usage_history().get("accounts", {})
+    account_rows: list[dict[str, Any]] = []
+    for name, buckets in by_account.items():
+        h = hist.get(name) if isinstance(hist.get(name), dict) else {}
+        dbt = db_totals.get(name) or {"threads": 0, "tokens_used": 0}
+        account_rows.append({
+            "account": name,
+            "is_known": name in id_to_name.values(),
+            "today": finalize_bucket(buckets["today"]),
+            "week": finalize_bucket(buckets["week"]),
+            "all": finalize_bucket(buckets["all"]),
+            "db_threads": dbt["threads"],
+            "db_tokens_used": dbt["tokens_used"],
+            "history": {
+                "last_updated": h.get("last_updated"),
+                "today_consumed_5h": h.get("today_consumed_5h", 0.0),
+                "today_consumed_long": h.get("today_consumed_long", 0.0),
+                "today_resets_5h": h.get("today_resets_5h", 0),
+                "today_resets_long": h.get("today_resets_long", 0),
+                "total_consumed_5h": h.get("total_consumed_5h", 0.0),
+                "total_consumed_long": h.get("total_consumed_long", 0.0),
+                "total_resets_5h": h.get("total_resets_5h", 0),
+                "total_resets_long": h.get("total_resets_long", 0),
+                "recent_events": (h.get("events") or [])[:8],
+            },
+        })
+    account_rows.sort(
+        key=lambda r: (1 if r["is_known"] else 0, r["all"]["total_tokens"], r["db_tokens_used"]),
+        reverse=True,
+    )
+
     result = {
         "available": SESSIONS_DIR.is_dir(),
         "scanned_files": scanned_files,
@@ -190,6 +438,7 @@ def compute_local_token_stats(force: bool = False) -> dict[str, Any]:
         "week": finalize_bucket(week_bucket),
         "all": finalize_bucket(all_bucket),
         "by_model": model_rows[:8],
+        "by_account": account_rows,
     }
     with STATE_LOCK:
         TOKEN_STATS_CACHE["ts"] = now
@@ -983,6 +1232,8 @@ def check_account_quota(name: str) -> dict[str, Any]:
             ok, _ = refresh_account_token(name)
             if ok:
                 res = fetch_quota_for_file(auth_path)
+    if res.get("status") == "ok":
+        record_quota_snapshot(name, res)
     with STATE_LOCK:
         QUOTA_CACHE[name] = res
     return res
@@ -2030,6 +2281,14 @@ class ManagerHandler(BaseHTTPRequestHandler):
         if path == "/api/sessions/clear":
             with STATE_LOCK:
                 LAST_PENDING_SESSIONS.clear()
+            self._send_json(200, {"ok": True})
+            return
+
+        if path == "/api/usage-history/clear":
+            save_usage_history({"accounts": {}})
+            with STATE_LOCK:
+                TOKEN_STATS_CACHE["ts"] = 0.0
+            add_log("warn", "Đã xóa lịch sử tiêu hao & hồi quota của các tài khoản.")
             self._send_json(200, {"ok": True})
             return
 

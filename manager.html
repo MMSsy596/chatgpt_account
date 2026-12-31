@@ -295,12 +295,23 @@
     <div class="panel">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
-          <strong style="font-size:13px;">Thống kê Token & Tỉ lệ Cache (local)</strong>
+          <strong style="font-size:13px;">Thống kê tiêu hao, hồi quota, Token & Cache (theo từng tài khoản)</strong>
           <span class="hint" id="tokenStatsMeta" style="margin-left:8px;"></span>
         </div>
-        <button id="btnRefreshTokens" class="small">Làm mới thống kê</button>
+        <div class="row-actions">
+          <select id="selTokenRange" style="font-size:12px;padding:4px 8px;">
+            <option value="today">Hôm nay</option>
+            <option value="week">7 ngày</option>
+            <option value="all" selected>Tất cả</option>
+          </select>
+          <button id="btnRefreshTokens" class="small">Làm mới thống kê</button>
+          <button id="btnClearHistory" class="small danger" title="Xóa dữ liệu % tiêu hao & số lần hồi đã lưu trong usage-history.json">Xóa lịch sử %</button>
+        </div>
       </div>
       <div class="stats" id="tokenStatsCards" style="margin-bottom:10px;"></div>
+      <div style="font-weight:600;font-size:12px;color:var(--muted);margin:10px 0 6px;">So sánh theo từng tài khoản</div>
+      <div class="table-wrap" id="tokenAccountsWrap" style="margin-bottom:12px;"></div>
+      <div style="font-weight:600;font-size:12px;color:var(--muted);margin:10px 0 6px;">Theo model (gộp)</div>
       <div class="table-wrap" id="tokenModelsWrap"></div>
     </div>
 
@@ -507,17 +518,23 @@
       return String(n);
     }
 
+    let LAST_TOKEN_STATS = null;
+
     function renderTokenStats(ts) {
+      LAST_TOKEN_STATS = ts;
       const metaEl = document.getElementById('tokenStatsMeta');
       const cardsEl = document.getElementById('tokenStatsCards');
+      const accWrapEl = document.getElementById('tokenAccountsWrap');
       const wrapEl = document.getElementById('tokenModelsWrap');
       if (!ts || !ts.available) {
         metaEl.textContent = 'Không tìm thấy thư mục .codex/sessions';
         cardsEl.innerHTML = '';
+        accWrapEl.innerHTML = '';
         wrapEl.innerHTML = '';
         return;
       }
-      metaEl.textContent = `Tổng hợp từ ${ts.scanned_files} phiên trong .codex/sessions (gộp mọi tài khoản trên máy)`;
+      const range = document.getElementById('selTokenRange')?.value || 'all';
+      metaEl.textContent = `Quét ${ts.scanned_files} phiên • Tự lưu lịch sử % tiêu hao & hồi vào usage-history.json`;
       const t = ts.today || {};
       const w = ts.week || {};
       const a = ts.all || {};
@@ -534,6 +551,59 @@
         <div class="stat"><div class="k">Tất cả (${a.requests || 0} lượt)</div><div class="v">${fmtNum(a.total_tokens || 0)}</div><div class="hint">In ${fmtNum(a.input_tokens || 0)} • Out ${fmtNum(a.output_tokens || 0)}</div></div>
         <div class="stat"><div class="k">Cache hit (tổng)</div><div class="v" style="color:${cacheColor(a)}">${cacheStr(a)}</div><div class="hint">Hit ${fmtNum(a.cached_input_tokens || 0)} / In ${fmtNum(a.input_tokens || 0)}</div></div>
       `;
+
+      const accRows = ts.by_account || [];
+      if (!accRows.length) {
+        accWrapEl.innerHTML = '<div class="hint">Chưa có dữ liệu theo từng tài khoản.</div>';
+      } else {
+        accWrapEl.innerHTML = `
+          <table style="min-width:980px;">
+            <thead>
+              <tr>
+                <th>Tài khoản</th>
+                <th>Lượt</th>
+                <th>Token (${range === 'today' ? 'hôm nay' : range === 'week' ? '7 ngày' : 'rollout'})</th>
+                <th>Input</th>
+                <th>Cached In</th>
+                <th>Cache %</th>
+                <th>Output</th>
+                <th>Tiêu hao 5h</th>
+                <th>Hồi 5h</th>
+                <th>Tiêu hao dài</th>
+                <th>Hồi dài</th>
+                <th>Tổng DB (threads)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${accRows.map(r => {
+                const b = r[range] || r.all || {};
+                const h = r.history || {};
+                const c5 = range === 'today' ? (h.today_consumed_5h || 0) : (h.total_consumed_5h || 0);
+                const r5 = range === 'today' ? (h.today_resets_5h || 0) : (h.total_resets_5h || 0);
+                const cl = range === 'today' ? (h.today_consumed_long || 0) : (h.total_consumed_long || 0);
+                const rl = range === 'today' ? (h.today_resets_long || 0) : (h.total_resets_long || 0);
+                return `
+                  <tr style="${r.is_known ? '' : 'opacity:.65;'}">
+                    <td><strong>${esc(r.account)}</strong></td>
+                    <td>${b.requests || 0}</td>
+                    <td><strong>${fmtNum(b.total_tokens || 0)}</strong></td>
+                    <td>${fmtNum(b.input_tokens || 0)}</td>
+                    <td>${fmtNum(b.cached_input_tokens || 0)}</td>
+                    <td style="color:${cacheColor(b)};font-weight:700;">${cacheStr(b)}</td>
+                    <td>${fmtNum(b.output_tokens || 0)}</td>
+                    <td style="color:var(--yellow);font-weight:600;">${c5 ? c5 + '%' : '0%'}</td>
+                    <td>${r5} lần</td>
+                    <td style="color:var(--blue);font-weight:600;">${cl ? cl + '%' : '0%'}</td>
+                    <td>${rl} lần</td>
+                    <td>${r.db_tokens_used ? `${fmtNum(r.db_tokens_used)} (${r.db_threads})` : '—'}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+
       const models = ts.by_model || [];
       if (!models.length) {
         wrapEl.innerHTML = '<div class="hint">Chưa có dữ liệu token_usage_record trong các phiên local.</div>';
@@ -1217,6 +1287,19 @@
     document.getElementById('chkAutoRestartApp').addEventListener('change', async () => {
       await saveSettings();
     });
+    document.getElementById('selTokenRange').addEventListener('change', () => {
+      if (LAST_TOKEN_STATS) renderTokenStats(LAST_TOKEN_STATS);
+    });
+    document.getElementById('btnClearHistory').onclick = async () => {
+      if (!confirm('Xóa toàn bộ lịch sử % tiêu hao & số lần hồi đã lưu?')) return;
+      try {
+        await api('/api/usage-history/clear', { method: 'POST', body: '{}' });
+        toast('Đã xóa lịch sử % tiêu hao.');
+        await refresh();
+      } catch (e) {
+        toast('Lỗi: ' + e.message, true);
+      }
+    };
     document.getElementById('btnRefreshTokens').onclick = async () => {
       const btn = document.getElementById('btnRefreshTokens');
       btn.disabled = true; btn.textContent = 'Đang tính...';

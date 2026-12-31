@@ -9,6 +9,8 @@ auth.json
 auth.json.*
 pool-config.json
 pool-config.json.*
+usage-history.json
+usage-history.json.*
 
 # Runtime / temp / Python cache
 __pycache__/
