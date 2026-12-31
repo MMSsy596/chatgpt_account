@@ -767,9 +767,9 @@ def replace_account_auth(name: str, auth_text: str) -> tuple[bool, str]:
 def start_oauth_login(name: str = "", note: str = "", enabled: bool = True) -> tuple[bool, str]:
     """Run `codex login` inside an isolated temp CODEX_HOME so active ~/.codex/auth.json is untouched."""
     global OAUTH_LOGIN_PROC
-    codex_bin = shutil.which("codex")
+    codex_bin = find_codex_binary()
     if not codex_bin:
-        return False, "Không tìm thấy lệnh 'codex' trong PATH. Hãy chạy Setup.bat để cài Codex CLI."
+        return False, "Không tìm thấy lệnh codex.exe / codex.cmd trên máy. Hãy chạy Setup.bat để cài Codex CLI."
 
     with STATE_LOCK:
         if OAUTH_LOGIN_STATE.get("status") == "running":
@@ -1474,24 +1474,61 @@ def scan_unfinished_sessions(limit_files: int = 16) -> list[dict[str, Any]]:
     return unfinished
 
 
-def trigger_cli_resume_background(thread_id: str, prompt: str) -> tuple[bool, str]:
-    codex_bin = shutil.which("codex")
+def find_codex_binary() -> str | None:
+    """Locate codex binary even when launched via pythonw.exe / Startup with a minimal PATH."""
+    found = shutil.which("codex")
+    if found:
+        return found
+    if os.name == "nt":
+        # 1. Prefer bundled desktop codex.exe (runs directly without cmd.exe wrapper)
+        local_appdata = os.environ.get("LOCALAPPDATA")
+        if local_appdata:
+            bin_root = pathlib.Path(local_appdata) / "OpenAI" / "Codex" / "bin"
+            if bin_root.is_dir():
+                exes = sorted(
+                    bin_root.rglob("codex.exe"),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
+                if exes:
+                    return str(exes[0])
+        # 2. Global npm install
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            npm_cmd = pathlib.Path(appdata) / "npm" / "codex.cmd"
+            if npm_cmd.is_file():
+                return str(npm_cmd)
+    return None
+
+
+def trigger_cli_resume_background(thread_id: str, prompt: str, cwd: str | None = None) -> tuple[bool, str]:
+    codex_bin = find_codex_binary()
     if not codex_bin:
-        return False, "Không tìm thấy lệnh 'codex' trong PATH."
+        msg = "Không tìm thấy codex.exe hoặc codex.cmd trên máy."
+        add_log("warn", msg)
+        return False, msg
     if not thread_id:
         return False, "Thiếu thread_id."
-    cmd = [codex_bin, "exec", "resume", thread_id, prompt]
+
+    work_dir = cwd if (cwd and pathlib.Path(cwd).is_dir()) else str(ROOT_DIR)
+    cmd = [codex_bin, "exec", "resume", "--all", "--skip-git-repo-check", thread_id, prompt]
+    log_file = ROOT_DIR / "resume-last.log"
     try:
+        fh = log_file.open("a", encoding="utf-8", errors="replace")
+        fh.write(f"\n=== [{now_iso()}] Resume {thread_id} (cwd={work_dir}) ===\n")
+        fh.write(f"CMD: {' '.join(cmd)}\n")
+        fh.flush()
         flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
         subprocess.Popen(
             cmd,
+            cwd=work_dir,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=fh,
+            stderr=subprocess.STDOUT,
             creationflags=flags,
-            close_fds=True,
+            close_fds=False,
         )
-        add_log("success", f"Đã gửi lệnh tiếp tục (CLI) cho phiên {thread_id}.")
+        add_log("success", f"Đã gửi lệnh tiếp tục (CLI) cho phiên {thread_id} (log: resume-last.log).")
         return True, f"Đã khởi chạy tiếp tục (CLI) cho phiên {thread_id}."
     except Exception as e:
         add_log("warn", f"Không chạy được resume CLI cho {thread_id}: {e}")
@@ -1547,19 +1584,24 @@ def restart_chatgpt_app(auto_resume_cli: bool | None = None) -> tuple[bool, str,
 
     # 3. Optionally trigger CLI resume for unfinished threads after app is up
     resumed_count = 0
+    resume_errors: list[str] = []
     if do_resume and pending:
         for item in pending:
             tid = item.get("thread_id")
             if tid:
-                ok_r, _ = trigger_cli_resume_background(tid, prompt)
+                ok_r, msg_r = trigger_cli_resume_background(tid, prompt, cwd=item.get("cwd"))
                 if ok_r:
                     resumed_count += 1
+                else:
+                    resume_errors.append(msg_r)
 
     msg = "Đã khởi động lại ChatGPT app."
     if pending:
         msg += f" Phát hiện {len(pending)} task đang dở"
         if do_resume:
             msg += f" (đã gửi lệnh tiếp tục CLI cho {resumed_count}/{len(pending)} phiên)."
+            if resume_errors:
+                msg += f" Lỗi: {resume_errors[0]}"
         else:
             msg += " (đã lưu danh sách ở đầu trang để bạn tiếp tục)."
     return True, msg, pending
@@ -2274,7 +2316,8 @@ class ManagerHandler(BaseHTTPRequestHandler):
             tid = str(body.get("thread_id", "")).strip()
             cfg = load_config()
             prompt = str(body.get("prompt") or cfg["settings"].get("continue_prompt") or "Tiếp tục công việc đang dở ở bước vừa rồi.").strip()
-            ok, msg = trigger_cli_resume_background(tid, prompt)
+            t_meta = load_thread_metadata_map().get(tid, {})
+            ok, msg = trigger_cli_resume_background(tid, prompt, cwd=t_meta.get("cwd"))
             self._send_json(200 if ok else 400, {"ok": ok, "message": msg})
             return
 
