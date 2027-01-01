@@ -1394,6 +1394,8 @@ def scan_unfinished_sessions(limit_files: int = 16) -> list[dict[str, Any]]:
         last_reason = None
         last_ts = None
         last_is_limit = False
+        last_agent_msg_empty = False
+        last_rate_exhausted = False
         try:
             with fp.open("r", encoding="utf-8", errors="replace") as f:
                 for line in f:
@@ -1410,18 +1412,41 @@ def scan_unfinished_sessions(limit_files: int = 16) -> list[dict[str, Any]]:
                     if not isinstance(p, dict):
                         continue
                     pt = p.get("type")
-                    if pt in ("task_started", "turn_started", "task_complete", "turn_completed", "turn_aborted", "error"):
+                    if pt == "token_count":
+                        rl = p.get("rate_limits")
+                        if isinstance(rl, dict):
+                            prim = rl.get("primary") or {}
+                            sec = rl.get("secondary") or {}
+                            p_used = prim.get("used_percent") if isinstance(prim, dict) else None
+                            s_used = sec.get("used_percent") if isinstance(sec, dict) else None
+                            last_rate_exhausted = bool(
+                                (isinstance(p_used, (int, float)) and p_used >= 100)
+                                or (isinstance(s_used, (int, float)) and s_used >= 100)
+                            )
+                    elif pt in ("task_started", "turn_started", "task_complete", "turn_completed", "turn_aborted", "error"):
                         last_state = str(pt)
-                        msg_txt = str(p.get("reason") or p.get("message") or p.get("error") or "")
-                        last_reason = msg_txt[:120] if msg_txt else None
-                        last_is_limit = bool(msg_txt and limit_re.search(msg_txt))
+                        if pt == "task_complete":
+                            lam = p.get("last_agent_message")
+                            last_agent_msg_empty = (lam is None) or (str(lam).strip() == "")
+                            if last_agent_msg_empty and last_rate_exhausted:
+                                last_is_limit = True
+                                last_reason = "usage limit"
+                            else:
+                                last_is_limit = False
+                                last_reason = None
+                        else:
+                            last_agent_msg_empty = False
+                            msg_txt = str(p.get("reason") or p.get("message") or p.get("error") or "")
+                            last_reason = msg_txt[:120] if msg_txt else None
+                            last_is_limit = bool(msg_txt and limit_re.search(msg_txt))
         except Exception:
             continue
 
         matches = uuid_re.findall(fp.name)
         thread_id = matches[-1] if matches else None
         parent_ids = matches[:-1] if len(matches) > 1 else []
-        if last_state in ("task_complete", "turn_completed"):
+        is_truly_complete = last_state in ("task_complete", "turn_completed") and not last_agent_msg_empty
+        if is_truly_complete:
             for pid in parent_ids:
                 completed_parents.add(pid.lower())
         parsed.append({
@@ -1430,13 +1455,17 @@ def scan_unfinished_sessions(limit_files: int = 16) -> list[dict[str, Any]]:
             "last_state": last_state,
             "last_reason": last_reason,
             "last_is_limit": last_is_limit,
+            "last_agent_msg_empty": last_agent_msg_empty,
             "last_ts": last_ts,
         })
 
     unfinished: list[dict[str, Any]] = []
     for entry in parsed:
         last_state = entry["last_state"]
-        if last_state not in ("task_started", "turn_started", "turn_aborted", "error"):
+        incomplete_empty_complete = (
+            last_state == "task_complete" and bool(entry.get("last_agent_msg_empty"))
+        )
+        if last_state not in ("task_started", "turn_started", "turn_aborted", "error") and not incomplete_empty_complete:
             continue
         fp = entry["fp"]
         thread_id = entry["thread_id"]
@@ -1453,6 +1482,8 @@ def scan_unfinished_sessions(limit_files: int = 16) -> list[dict[str, Any]]:
 
         if entry["last_is_limit"]:
             state_label = "hết usage / rate limit"
+        elif incomplete_empty_complete:
+            state_label = "bị ngắt (chưa có phản hồi cuối)"
         elif last_state == "turn_aborted":
             state_label = f"bị dừng ({entry['last_reason']})" if entry["last_reason"] else "bị dừng"
         elif last_state == "error":
