@@ -49,6 +49,8 @@ TOKEN_STATS_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 TOKEN_STATS_TTL_SECONDS = 30.0
 USAGE_HISTORY_LOCK = threading.RLock()
 MAX_HISTORY_EVENTS = 40
+MAX_SWITCH_HISTORY = 500
+ARCHIVED_SESSIONS_DIR = CODEX_DIR / "archived_sessions"
 
 
 def load_usage_history() -> dict[str, Any]:
@@ -56,8 +58,60 @@ def load_usage_history() -> dict[str, Any]:
         if USAGE_HISTORY_FILE.is_file():
             raw = load_json_file(USAGE_HISTORY_FILE)
             if isinstance(raw, dict) and isinstance(raw.get("accounts"), dict):
+                if not isinstance(raw.get("switch_history"), list):
+                    raw["switch_history"] = []
                 return raw
-        return {"accounts": {}}
+        return {"accounts": {}, "switch_history": []}
+
+
+def record_switch_event(account_name: str, ts: float | None = None) -> None:
+    """Record when an account became active so token usage is attributed accurately across resumed chats."""
+    if not account_name:
+        return
+    event_ts = float(ts if ts is not None else time.time())
+    with USAGE_HISTORY_LOCK:
+        hist = load_usage_history()
+        sw = hist.setdefault("switch_history", [])
+        if sw and isinstance(sw[-1], dict) and sw[-1].get("account") == account_name:
+            return
+        sw.append({"ts": event_ts, "account": account_name})
+        sw.sort(key=lambda item: float(item.get("ts", 0.0)))
+        if len(sw) > MAX_SWITCH_HISTORY:
+            del sw[:-MAX_SWITCH_HISTORY]
+        save_usage_history(hist)
+    with STATE_LOCK:
+        TOKEN_STATS_CACHE["ts"] = 0.0
+
+
+def seed_initial_switch_event() -> None:
+    """Ensure switch_history has at least one anchor point for the currently active account."""
+    with USAGE_HISTORY_LOCK:
+        hist = load_usage_history()
+        if hist.get("switch_history"):
+            return
+    items, _, _ = get_sorted_accounts()
+    active = next((a for a in items if a["is_active"]), None) or next(
+        (a for a in items if a["same_account_id_as_active"]), None
+    )
+    if active:
+        record_switch_event(active["name"], ts=time.time())
+
+
+def resolve_account_at_timestamp(ts_val: float | None, switch_history: list[dict[str, Any]]) -> str | None:
+    """Return the active account at ts_val based on switch_history, or None if ts_val predates history."""
+    if ts_val is None or not switch_history:
+        return None
+    first_ts = float(switch_history[0].get("ts", 0.0))
+    if ts_val < first_ts:
+        return None
+    chosen = switch_history[0].get("account")
+    for item in switch_history:
+        t = float(item.get("ts", 0.0))
+        if t <= ts_val:
+            chosen = item.get("account")
+        else:
+            break
+    return str(chosen) if chosen else None
 
 
 def save_usage_history(hist: dict[str, Any]) -> None:
@@ -314,8 +368,21 @@ def compute_local_token_stats(force: bool = False) -> dict[str, Any]:
             }
         return by_account[acc_key]
 
+    seed_initial_switch_event()
+    full_hist = load_usage_history()
+    switch_history = sorted(
+        [item for item in (full_hist.get("switch_history") or []) if isinstance(item, dict) and item.get("account")],
+        key=lambda item: float(item.get("ts", 0.0)),
+    )
+
+    candidate_files: list[pathlib.Path] = []
     if SESSIONS_DIR.is_dir():
-        files = sorted(SESSIONS_DIR.rglob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+        candidate_files.extend(SESSIONS_DIR.rglob("*.jsonl"))
+    if ARCHIVED_SESSIONS_DIR.is_dir():
+        candidate_files.extend(ARCHIVED_SESSIONS_DIR.rglob("*.jsonl"))
+
+    if candidate_files:
+        files = sorted(candidate_files, key=lambda p: p.stat().st_mtime, reverse=True)
         for fp in files[:80]:
             scanned_files += 1
             file_matches = uuid_re.findall(fp.name)
@@ -345,22 +412,27 @@ def compute_local_token_stats(force: bool = False) -> dict[str, Any]:
                         reas = int(usage.get("reasoning_output_tokens") or 0)
                         tot = int(usage.get("total_tokens") or (inp + out))
                         model = str(payload.get("model") or "unknown")
-                        tid = str(payload.get("thread_id") or file_thread_id or "")
-                        aid = thread_to_aid.get(tid, "")
-                        acc_label = id_to_name.get(aid) if aid else None
-                        if not acc_label:
-                            acc_label = "Không rõ (tài khoản cũ)"
-
                         ts_str = str(obj.get("timestamp") or "")
+                        ts_float: float | None = None
                         is_today = False
                         is_7d = False
                         if ts_str:
                             try:
                                 dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00")).astimezone()
+                                ts_float = dt.timestamp()
                                 is_today = dt.strftime("%Y-%m-%d") == today_prefix
-                                is_7d = dt.timestamp() >= cutoff_7d
+                                is_7d = ts_float >= cutoff_7d
                             except Exception:
                                 pass
+
+                        # Prefer timeline-based active account attribution (accurate even when resuming another account's chat)
+                        acc_label = resolve_account_at_timestamp(ts_float, switch_history)
+                        if not acc_label:
+                            tid = str(payload.get("thread_id") or file_thread_id or "")
+                            aid = thread_to_aid.get(tid, "")
+                            acc_label = id_to_name.get(aid) if aid else None
+                        if not acc_label:
+                            acc_label = "Không rõ (tài khoản cũ)"
 
                         def add_to(b: dict[str, Any]) -> None:
                             b["requests"] += 1
@@ -1680,6 +1752,7 @@ def switch_to_account(name: str, reason: str = "thủ công") -> tuple[bool, str
     if sha256_file(ACTIVE_AUTH) != expected_hash:
         return False, "Xác minh SHA-256 sau khi chuyển thất bại."
 
+    record_switch_event(name)
     add_log("success", f"Đã chuyển sang '{name}' ({reason}).")
     msg = f"Đã chuyển sang tài khoản '{name}'."
     if cfg["settings"].get("auto_restart_app", False):
